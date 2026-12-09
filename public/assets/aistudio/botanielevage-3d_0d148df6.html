@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>BotaniÉlevage IoT — Maquette 3D et circuits</title>
+<meta name="claude:search" content="Maquette 3D interactive du prototype BotaniÉlevage IoT (jardin botanique et enclos d’escargots piloté par ESP32), avec schéma de câblage et tableau de brochage. On fait pivoter la maquette et on simule arrosage, ombrage, brumisation, ventilation et nourrissage. Projet académique IoT, Groupe 8.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f3f1ea;--card:#e6e9dd;--fg:#1f2a22;--mute:#5d6b60;--acc:#b4531f;--ln:#c5cbb8;--on:#2e7d4f;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141b16;--card:#1d271f;--fg:#e8ece2;--mute:#9aa89c;--acc:#e08a52;--ln:#33423a;--on:#5fc08a}}
+:root[data-theme="dark"]{--bg:#141b16;--card:#1d271f;--fg:#e8ece2;--mute:#9aa89c;--acc:#e08a52;--ln:#33423a;--on:#5fc08a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 "Source Sans 3",system-ui,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 40px}
+h1{font:700 clamp(1.6rem,4.5vw,2.4rem)/1.1 "Fraunces",Georgia,serif;margin:0 0 6px}
+p.sub{color:var(--mute);margin:0 0 18px;max-width:62ch}
+nav{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+button{font:inherit;color:var(--fg);background:transparent;border:1px solid var(--ln);border-radius:6px;padding:7px 12px;cursor:pointer}
+button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+nav button[aria-selected="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.tg button[aria-pressed="true"]{background:var(--on);color:#fff;border-color:var(--on)}
+.tg{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+#c{position:relative;height:min(62vh,520px);min-height:340px;background:var(--card);border:1px solid var(--ln);border-radius:8px;overflow:hidden;touch-action:none;cursor:grab}
+#c canvas{display:block}
+.lb{position:absolute;font-size:11px;padding:1px 5px;background:var(--bg);color:var(--fg);border:1px solid var(--ln);border-radius:4px;pointer-events:none;white-space:nowrap;transform:translate(-50%,-120%)}
+#st{min-height:3em;color:var(--mute);margin:6px 0 0}
+.panel{display:none}.panel.on{display:block}
+svg{width:100%;height:auto;background:var(--card);border:1px solid var(--ln);border-radius:8px}
+svg text{fill:var(--fg);font:11px "Source Sans 3",system-ui,sans-serif}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--ln)}
+ul{padding-left:20px;max-width:75ch}
+</style>
+</head>
+<body>
+<main>
+<h1>BotaniÉlevage IoT</h1>
+<p class="sub">Maquette 3D du prototype ESP32 (jardin botanique + enclos d’escargots) avec son câblage. Glissez pour tourner, molette ou pincement pour zoomer.</p>
+<nav role="tablist">
+<button role="tab" aria-selected="true" data-p="p3d">Maquette 3D</button>
+<button role="tab" aria-selected="false" data-p="psch">Schéma de câblage</button>
+<button role="tab" aria-selected="false" data-p="ppin">Brochage et notes</button>
+</nav>
+
+<section id="p3d" class="panel on">
+<div id="c"></div>
+<div class="tg" id="tg"></div>
+<p id="st">Activez un scénario pour voir l’actionneur correspondant réagir.</p>
+</section>
+
+<section id="psch" class="panel"><svg id="sv" viewBox="0 0 820 500" role="img" aria-label="Schéma de câblage de l’ESP32"></svg></section>
+
+<section id="ppin" class="panel">
+<div class="tw"><table>
+<thead><tr><th>Élément</th><th>Broche ESP32</th><th>Alimentation</th><th>Remarque</th></tr></thead>
+<tbody>
+<tr><td>Humidité du sol (capacitif)</td><td>GPIO34 (ADC1)</td><td>3,3 V</td><td>Entrée analogique, étalonner sec et humide</td></tr>
+<tr><td>DHT22 (température, humidité air)</td><td>GPIO4</td><td>3,3 V</td><td>Résistance de rappel 10 kΩ si le module n’en a pas</td></tr>
+<tr><td>LDR + 10 kΩ</td><td>GPIO35 (ADC1)</td><td>3,3 V</td><td>Pont diviseur : 3,3 V, LDR, point milieu vers GPIO35, 10 kΩ, GND</td></tr>
+<tr><td>Capteur à flotteur</td><td>GPIO32</td><td>GND</td><td>INPUT_PULLUP, contact fermé vers GND</td></tr>
+<tr><td>Relais IN1, pompe d’irrigation</td><td>GPIO26</td><td>5 V</td><td>Pompe sur COM/NO</td></tr>
+<tr><td>Relais IN2, pompe de brumisation</td><td>GPIO27</td><td>5 V</td><td>Cycles courts</td></tr>
+<tr><td>Relais IN3, ventilateur</td><td>GPIO25</td><td>5 V</td><td>Hystérésis de température</td></tr>
+<tr><td>Servo ombrage (SG90)</td><td>GPIO18</td><td>5 V externe</td><td>Signal 3,3 V accepté</td></tr>
+<tr><td>Servo trappe de nourriture (SG90)</td><td>GPIO19</td><td>5 V externe</td><td>Un cycle programmé par jour</td></tr>
+</tbody></table></div>
+<ul>
+<li>Reliez toutes les masses ensemble : alimentation 5 V, ESP32, relais, servos.</li>
+<li>Ne faites pas alimenter les servos et les pompes par la broche 5 V de l’ESP32 : prenez-les sur l’alimentation 5 V / 3 A.</li>
+<li>Ajoutez un condensateur de 470 µF entre 5 V et GND près des servos, et une diode 1N4007 en parallèle de chaque pompe et du ventilateur (hors nomenclature, quelques dizaines de FCFA).</li>
+<li>Le niveau d’eau bas bloque les deux pompes. Prévoyez des temporisations anti-oscillation (hystérésis et durée minimale entre deux arrosages).</li>
+<li>Le module relais reste dans le boîtier, à l’écart des projections d’eau.</li>
+</ul>
+</section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+/* Onglets */
+const panels=document.querySelectorAll('.panel');
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x===b));
+  panels.forEach(p=>p.classList.toggle('on',p.id===b.dataset.p));
+  if(b.dataset.p==='p3d')resize();
+});
+
+/* Schéma SVG */
+(function(){
+  const o=[];const col={r:'#d32f2f',k:'#555',s:'#c77d00',n:'#1565c0',g:'#2e7d4f'};
+  const ln=(pts,c,d)=>o.push('<polyline fill="none" stroke="'+c+'" stroke-width="2"'+(d?' stroke-dasharray="5 3"':'')+' points="'+pts.map(p=>p.join(',')).join(' ')+'"/>');
+  const tx=(x,y,t,a,w)=>o.push('<text x="'+x+'" y="'+y+'" text-anchor="'+(a||'start')+'"'+(w?' font-weight="700"':'')+'>'+t+'</text>');
+  const rc=(x,y,w,h,t,sub)=>{o.push('<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="5" fill="none" stroke="currentColor" stroke-width="1.5" style="stroke:var(--fg)"/>');tx(x+w/2,y+(sub?15:h/2+4),t,'middle',1);if(sub)tx(x+w/2,y+29,sub,'middle')};
+  const dot=(x,y,c)=>o.push('<circle cx="'+x+'" cy="'+y+'" r="3" fill="'+c+'"/>');
+  rc(300,100,160,380,'ESP32 DevKit V1');
+  /* rails gauche */
+  ln([[300,110],[185,110],[185,384]],col.r);tx(190,104,'3V3');
+  ln([[300,450],[160,450],[160,174]],col.k);tx(120,446,'GND');
+  const L=[['DHT22','DATA','G4',130,150],['Humidité sol','AOUT','G34',200,190],['LDR + 10 kΩ','Milieu','G35',270,230],['Flotteur','Contact','G32',340,270]];
+  L.forEach((c,i)=>{const y=c[3];rc(20,y,110,54,c[0]);
+    if(i<3){ln([[130,y+10],[185,y+10]],col.r);dot(185,y+10,col.r)}
+    ln([[130,y+27],[235+i*10,y+27],[235+i*10,c[4]],[300,c[4]]],col.s);
+    ln([[130,y+44],[160,y+44]],col.k);dot(160,y+44,col.k);
+    tx(300-6,c[4]-4,c[2],'end');tx(134,y+24,c[1])});
+  /* alimentation */
+  rc(520,50,140,50,'Alim. 5 V / 3 A');
+  ln([[520,70],[505,70],[505,400]],col.r);tx(508,66,'5V');
+  ln([[520,86],[490,86],[490,450]],col.k);tx(466,84,'GND');
+  ln([[460,130],[505,130]],col.r);dot(505,130,col.r);tx(455,126,'VIN','end');
+  ln([[460,450],[490,450]],col.k);dot(490,450,col.k);
+  /* relais */
+  rc(520,150,100,150,'Relais 4 canaux','5 V');
+  [['IN1',190,'G26'],['IN2',230,'G27'],['IN3',270,'G25']].forEach(r=>{
+    ln([[460,r[1]],[520,r[1]]],col.n);tx(456,r[1]-4,r[2],'end');tx(524,r[1]+4,r[0])});
+  ln([[505,160],[520,160]],col.r);dot(505,160,col.r);ln([[490,290],[520,290]],col.k);dot(490,290,col.k);
+  [['Pompe irrigation',180],['Pompe brumisation',230],['Ventilateur',280]].forEach((l,i)=>{
+    const y=l[1]+i*0;rc(690,y-14,120,34,l[0]);ln([[620,[190,230,270][i]],[655,[190,230,270][i]],[655,y+3],[690,y+3]],col.g)});
+  tx(625,320,'COM ← +5 V, NO → charge +, charge − → GND');
+  /* servos */
+  [['Servo ombrage','G18',330],['Servo nourriture','G19',370]].forEach(s=>{
+    rc(540,s[2]-8,110,34,s[0]);ln([[460,s[2]],[540,s[2]]],col.s);tx(456,s[2]-4,s[1],'end');
+    ln([[505,s[2]-2],[540,s[2]-2]],col.r);dot(505,s[2]-2,col.r);ln([[490,s[2]+14],[540,s[2]+14]],col.k);dot(490,s[2]+14,col.k)});
+  tx(540,420,'Condensateur 470 µF entre 5 V et GND');
+  tx(540,436,'Diode 1N4007 sur chaque pompe et le ventilateur');
+  tx(20,30,'Schéma de câblage',0,1);tx(20,46,'rouge : alimentation · noir : masse · orange : signaux · bleu : commandes relais · vert : puissance');
+  document.getElementById('sv').innerHTML=o.join('');
+})();
+
+/* Scène 3D */
+const host=document.getElementById('c');
+const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});
+ren.setPixelRatio(Math.min(devicePixelRatio,2));host.appendChild(ren.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,100);
+let th=.55,ph=1.0,dist=18;const tgt=new THREE.Vector3(0,1.4,0);
+function setCam(){cam.position.set(tgt.x+dist*Math.sin(ph)*Math.sin(th),tgt.y+dist*Math.cos(ph),tgt.z+dist*Math.sin(ph)*Math.cos(th));cam.lookAt(tgt)}
+function resize(){const w=host.clientWidth,h=host.clientHeight;if(!w)return;ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}
+new ResizeObserver(resize).observe(host);
+scene.add(new THREE.AmbientLight(0xffffff,.75));
+const dl=new THREE.DirectionalLight(0xffffff,.7);dl.position.set(6,10,8);scene.add(dl);
+const M=(c,o)=>new THREE.MeshLambertMaterial(o?{color:c,transparent:true,opacity:o,depthWrite:false}:{color:c});
+const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+function bx(w,h,d,c,x,y,z,o,p){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c,o));m.position.set(x,y,z);(p||scene).add(m);return m}
+function cy(a,b,h,c,x,y,z,o,p){const m=new THREE.Mesh(new THREE.CylinderGeometry(a,b,h,20),M(c,o));m.position.set(x,y,z);(p||scene).add(m);return m}
+function sp(r,c,x,y,z,p){const m=new THREE.Mesh(new THREE.SphereGeometry(r,12,10),M(c));m.position.set(x,y,z);(p||scene).add(m);return m}
+/* socle */
+bx(11.5,.3,7.2,0x8d7b66,0,-.15,0);
+/* bac botanique */
+bx(4.4,1.2,4.6,0xa0764a,-2.7,.6,0);bx(4.1,.05,4.3,0x4a3322,-2.7,1.21,0);
+[[-3.8,-1.2],[-2.7,.2],[-1.6,-1.3],[-3.6,1.3],[-1.7,1.2],[-2.7,-.2]].forEach((p,i)=>{
+  cy(.04,.05,.6+i%2*.3,0x3b6b2a,p[0],1.5,p[1]);sp(.38+i%3*.08,[0x4caf50,0x2e7d32,0x66bb6a][i%3],p[0],1.95+i%2*.3,p[1])});
+/* enclos escargots */
+bx(4.2,.2,4.4,0x5a4030,2.7,.1,0);
+const enc=bx(4.4,2.2,4.6,0x9fd3ff,2.7,1.1,0,.2);
+{const e=new THREE.LineSegments(new THREE.EdgesGeometry(enc.geometry),new THREE.LineBasicMaterial({color:0x3a6a8a}));e.position.copy(enc.position);scene.add(e)}
+[[1.6,-1],[3.4,.4],[2.4,1.5],[3.7,-1.4],[1.8,.8]].forEach(p=>{
+  const g=new THREE.Group();g.position.set(p[0],.34,p[1]);g.rotation.y=p[0]*2;scene.add(g);
+  const b=sp(.16,0xd9c9a8,0,0,0,g);b.scale.set(1.8,.5,.8);sp(.2,0x8d5a2b,-.05,.15,0,g)});
+bx(.35,.5,.2,0xf5f5f5,2.0,1.0,1.6);          /* DHT22 */
+/* ventilateur */
+const fan=new THREE.Group();fan.position.set(4.95,1.3,0);scene.add(fan);
+{const t=new THREE.Mesh(new THREE.TorusGeometry(.55,.06,8,24),M(0x333333));t.rotation.y=Math.PI/2;t.position.copy(fan.position);scene.add(t);
+ for(let i=0;i<3;i++){const b=bx(.04,.95,.2,0x222222,0,0,0,0,fan);b.rotation.x=i*Math.PI/3}}
+/* réservoir + pompes */
+bx(2.4,1.6,1.2,0xcfe8ff,0,.8,-2.6,.28);bx(2.2,1.0,1.0,0x3b8fd9,0,.5,-2.6,.65);
+cy(.2,.2,.45,0x222222,-.5,.45,-2.6);cy(.2,.2,.45,0x222222,.5,.45,-2.6);
+cy(.015,.015,.5,0x888888,.9,1.2,-2.6);cy(.12,.12,.1,0xff9800,.9,1.0,-2.6);   /* flotteur */
+/* tuyaux */
+function tube(pts,c){const m=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,false,'catmullrom',.1),48,.05,6),M(c));scene.add(m)}
+tube([V(-.5,.7,-2.6),V(-.5,2.4,-2.6),V(-2.7,2.6,-2.2),V(-2.7,2.6,-.2)],0x1e88e5);
+tube([V(.5,.7,-2.6),V(.5,2.8,-2.6),V(2.7,2.8,-2.3),V(2.7,2.8,-.6),V(2.7,2.0,-.6)],0x42a5f5);
+/* ombrage */
+[[-4.9,-2.3],[-4.9,2.3],[-.5,-2.3],[-.5,2.3]].forEach(p=>cy(.06,.06,3.7,0x6d6d6d,p[0],1.85,p[1]));
+const cg=new THREE.Group();cg.position.set(-4.9,3.7,0);scene.add(cg);bx(4.4,.04,4.6,0x2c4a3a,2.2,0,0,.82,cg);
+bx(.5,.4,.4,0x1565c0,-4.9,3.5,2.3);bx(.2,.1,.2,0xffffff,-4.9,3.75,2.3);   /* servo ombrage */
+cy(.12,.12,.06,0xd32f2f,-.5,3.75,2.3);                                     /* LDR */
+/* capteur sol */
+bx(.3,.9,.05,0x222222,-3.5,1.15,1.4);bx(.3,.25,.1,0xff9800,-3.5,1.72,1.4);
+/* distributeur */
+cy(.7,.25,1,0xffb300,2.7,2.75,1.2);
+const hatch=new THREE.Group();hatch.position.set(2.45,2.2,1.2);scene.add(hatch);bx(.5,.05,.5,0x444444,.25,0,0,0,hatch);
+bx(.5,.4,.4,0x1565c0,3.5,2.5,1.2);cy(.45,.35,.12,0xeeeeee,2.7,.3,1.2);
+const pel=[];for(let i=0;i<8;i++)pel.push(sp(.06,0xa1744a,2.7,-9,1.2));
+/* boîtier électronique */
+bx(4.4,1.0,1.1,0xffffff,0,.5,3.0,.14);
+bx(1.1,.1,.55,0x1b1b2f,-.9,.2,3.0);bx(.5,.12,.35,0xb0b0b0,-.9,.3,3.0);
+bx(1.5,.1,.7,0x1565c0,.8,.2,3.0);[0,1,2,3].forEach(i=>bx(.28,.3,.3,0x2962ff,.3+i*.32,.4,3.0));
+bx(.8,.5,.5,0x111111,3.5,.25,3.0);
+/* gouttes et brume */
+const drops=[];for(let i=0;i<14;i++)drops.push(sp(.05,0x4fc3f7,-2.7,-9,-.2));
+const N=90,mp=new Float32Array(N*3),mg=new THREE.BufferGeometry();
+for(let i=0;i<N;i++){mp[i*3]=1.0+Math.random()*3.4;mp[i*3+1]=Math.random()*1.9+.2;mp[i*3+2]=-1.5+Math.random()*3}
+mg.setAttribute('position',new THREE.BufferAttribute(mp,3));
+const mist=new THREE.Points(mg,new THREE.PointsMaterial({color:0xe3f2fd,size:.09,transparent:true,opacity:0}));scene.add(mist);
+/* câblage */
+const wires=new THREE.Group();scene.add(wires);
+function wire(a,b,c,h){const t=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([a,V(a.x,h,a.z),V(b.x,h,b.z),b],false,'catmullrom',.05),60,.028,5),M(c));wires.add(t)}
+[[V(-1.25,.3,2.85),V(-3.5,1.0,1.4),0xffeb3b,2.3],[V(-1.1,.3,2.85),V(2.0,1.0,1.6),0xff9800,2.5],
+ [V(-.95,.3,2.85),V(-.5,3.75,2.3),0x9c27b0,4.1],[V(-.8,.3,2.85),V(.9,1.05,-2.6),0x66bb6a,2.7],
+ [V(-.65,.3,2.85),V(-4.9,3.5,2.3),0xfdd835,3.9],[V(-.55,.3,2.85),V(3.5,2.5,1.2),0xfdd835,3.4],
+ [V(-.5,.3,3.15),V(.3,.4,3.15),0x2962ff,.9],[V(-.4,.3,3.15),V(.62,.4,3.15),0x2962ff,.8],[V(-.3,.3,3.15),V(.94,.4,3.15),0x2962ff,.7],
+ [V(.3,.4,2.8),V(-.5,.45,-2.6),0xff7043,3.0],[V(.62,.4,2.8),V(.5,.45,-2.6),0xff7043,3.1],[V(.94,.4,2.8),V(4.95,1.3,0),0xff7043,3.2],
+ [V(3.5,.5,3.0),V(1.4,.3,3.1),0xd32f2f,1.3],[V(3.7,.5,3.0),V(1.5,.3,3.1),0x333333,1.2],
+ [V(3.5,.5,2.9),V(3.5,2.5,1.2),0xd32f2f,1.6]].forEach(w=>wire(w[0],w[1],w[2],w[3]));
+wires.visible=false;
+/* étiquettes */
+const LB=[['ESP32',-.9,.5,3],['Relais 4 canaux',.8,.55,3],['Alim. 5 V',3.5,.6,3],['Capteur sol',-3.5,1.9,1.4],['DHT22',2,1.3,1.6],['LDR',-.5,3.9,2.3],['Niveau d’eau',.9,1.3,-2.6],
+ ['Pompe irrigation',-.5,.8,-2.6],['Pompe brumisation',.5,.8,-2.6],['Ventilateur',4.95,1.9,0],['Servo ombrage',-4.9,3.9,2.3],['Servo nourriture',3.5,2.8,1.2],['Distributeur',2.7,3.4,1.2]]
+ .map(l=>{const d=document.createElement('div');d.className='lb';d.textContent=l[0];d.style.display='none';host.appendChild(d);return{d,p:V(l[1],l[2],l[3])}});
+let showL=false;
+/* états */
+const S={irr:0,shade:0,mist:0,fan:0,food:0};
+const T=[
+['irr','Arrosage','Humidité du sol sous le seuil bas : la pompe d’irrigation (relais IN1) arrose jusqu’au seuil cible.'],
+['shade','Ombrage','Luminosité au-dessus du seuil : le servomoteur déploie la toile au-dessus du bac botanique.'],
+['mist','Brumisation','Humidité de l’air basse : la seconde pompe (relais IN2) brumise l’enclos par cycles courts.'],
+['fan','Ventilation','Température de l’enclos trop élevée : le ventilateur (relais IN3) se déclenche.'],
+['food','Nourrissage','Cycle programmé : le servomoteur ouvre la trappe et libère une dose dans la mangeoire.'],
+['wire','Câblage','Fils colorés : jaune, capteurs · violet, LDR · bleu, commandes relais · orange, charges · rouge et noir, alimentation.'],
+['lab','Étiquettes','Nom de chaque composant.']];
+const tg=document.getElementById('tg'),st=document.getElementById('st');
+T.forEach(t=>{const b=document.createElement('button');b.textContent=t[1];b.setAttribute('aria-pressed','false');
+  b.onclick=()=>{const on=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',on);
+    if(t[0]==='wire')wires.visible=on;else if(t[0]==='lab'){showL=on;LB.forEach(l=>l.d.style.display=on?'block':'none')}else S[t[0]]=on?1:0;
+    st.textContent=on?t[2]:'';};tg.appendChild(b)});
+/* orbite */
+let drag=null,pts={};
+host.addEventListener('pointerdown',e=>{host.setPointerCapture(e.pointerId);pts[e.pointerId]=[e.clientX,e.clientY];host.style.cursor='grabbing'});
+host.addEventListener('pointerup',e=>{delete pts[e.pointerId];host.style.cursor='grab'});
+host.addEventListener('pointermove',e=>{const p=pts[e.pointerId];if(!p)return;
+  const ids=Object.keys(pts);
+  if(ids.length===2){const o=ids.find(i=>+i!==e.pointerId),q=pts[o];const d0=Math.hypot(p[0]-q[0],p[1]-q[1]);const d1=Math.hypot(e.clientX-q[0],e.clientY-q[1]);dist=Math.min(30,Math.max(7,dist*d0/d1))}
+  else{th-=(e.clientX-p[0])*.008;ph=Math.min(1.5,Math.max(.2,ph-(e.clientY-p[1])*.008))}
+  pts[e.pointerId]=[e.clientX,e.clientY]});
+host.addEventListener('wheel',e=>{e.preventDefault();dist=Math.min(30,Math.max(7,dist*(1+e.deltaY*.001)))},{passive:false});
+/* boucle */
+let t0=0;
+function loop(t){requestAnimationFrame(loop);const dt=Math.min(.05,(t-t0)/1000||0);t0=t;
+  if(!host.clientWidth)return;
+  cg.scale.x+=((S.shade?1:.08)-cg.scale.x)*.06;
+  hatch.rotation.z+=((S.food?-1.2:0)-hatch.rotation.z)*.1;
+  if(S.fan)fan.rotation.x+=dt*18;
+  drops.forEach((d,i)=>{if(S.irr){d.position.y-=dt*3.2;if(d.position.y<1.3||d.position.y>2.7){d.position.set(-2.7+(Math.random()-.5)*1.6,2.6-Math.random()*.4,-.2+(Math.random()-.5)*1.2)}}else d.position.y=-9});
+  pel.forEach((p,i)=>{if(S.food){p.position.y-=dt*2;if(p.position.y<.4||p.position.y>2.4)p.position.set(2.7+(Math.random()-.5)*.3,2.3-Math.random()*1.2,1.2+(Math.random()-.5)*.3)}else p.position.y=-9});
+  mist.material.opacity+=((S.mist?.8:0)-mist.material.opacity)*.08;
+  if(S.mist){const a=mg.attributes.position;for(let i=0;i<N;i++){a.array[i*3+1]+=dt*.12*(1+i%3);a.array[i*3]+=Math.sin(t/700+i)*.004;if(a.array[i*3+1]>2.1)a.array[i*3+1]=.3}a.needsUpdate=true}
+  if(!Object.keys(pts).length)th+=.0006;
+  setCam();ren.render(scene,cam);
+  if(showL)LB.forEach(l=>{const v=l.p.clone().project(cam);l.d.style.left=((v.x*.5+.5)*host.clientWidth)+'px';l.d.style.top=((-v.y*.5+.5)*host.clientHeight)+'px';l.d.style.opacity=v.z<1?1:0})}
+resize();requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "BotaniÉlevage IoT — Groupe 8",
+  "description": "Présentation interactive 3D et documentation technique du prototype ESP32 BotaniÉlevage IoT (jardin botanique et héliciculture), réalisé par le Groupe 8.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
