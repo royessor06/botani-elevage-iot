@@ -2,8 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, X } from 'lucide-react';
 import { construireMaquette, type MaquetteRefs } from '../three/construireMaquette';
+import {
+  FICHES_COMPOSANTS,
+  SEUILS_SKETCH,
+  type EtatsAutomates,
+  type FicheComposant3D,
+  type MesuresSimulees,
+} from '../data/simulationLogic';
+
+interface PageMaquette3DProps {
+  mesures: MesuresSimulees;
+  automates: EtatsAutomates;
+  onBasculerActionneur: (cle: 'irr' | 'shade' | 'mist' | 'fan' | 'food') => void;
+  onBasculerEau: () => void;
+  onToutArreter: () => void;
+  onOuvrirTableauBord: () => void;
+}
 
 interface VueCamera {
   id: string;
@@ -52,37 +68,32 @@ const SCENARIOS_DISPONIBLES: InfoScenario[] = [
   {
     id: 'irr',
     libelle: 'Arrosage',
-    broches: 'Sol GPIO34 → Relais IN1 (GPIO26) · Sécurité flotteur GPIO32',
-    detail:
-      'Quand l’humidité du sol descend sous le seuil bas (et que le flotteur confirme la présence d’eau), la pompe d’irrigation arrose le bac jusqu’au seuil cible.',
+    broches: `Sol GPIO34 > ${SEUILS_SKETCH.SOL_SEC} → IN1 (GPIO26) · Max ${SEUILS_SKETCH.IRRIG_MAX_S} s`,
+    detail: `Quand la lecture capacitive dépasse SOL_SEC (${SEUILS_SKETCH.SOL_SEC}) et que le flotteur GPIO32 confirme la présence d’eau, la pompe arrose jusqu’à SOL_HUMIDE (${SEUILS_SKETCH.SOL_HUMIDE}).`,
   },
   {
     id: 'shade',
     libelle: 'Ombrage',
-    broches: 'LDR GPIO35 → Servo SG90 (GPIO18)',
-    detail:
-      'Quand la luminosité mesurée par la photorésistance dépasse le seuil d’ensoleillement fort, le servomoteur déploie le voile d’ombrage au-dessus des plantes.',
+    broches: `LDR GPIO35 > ${SEUILS_SKETCH.LUX_FORT} → Servo (GPIO18)`,
+    detail: `Quand la luminosité dépasse LUX_FORT (${SEUILS_SKETCH.LUX_FORT}), le servomoteur passe à 90° pour déployer la toile ; il se replie à 0° sous LUX_FAIBLE (${SEUILS_SKETCH.LUX_FAIBLE}).`,
   },
   {
     id: 'mist',
     libelle: 'Brumisation',
-    broches: 'DHT22 GPIO4 → Relais IN2 (GPIO27) · Sécurité flotteur GPIO32',
-    detail:
-      'Lorsque l’hygrométrie de l’air dans l’enclos est trop basse, la seconde pompe diffuse une fine brume par cycles courts pour protéger les escargots sans noyer l’enclos.',
+    broches: `DHT22 GPIO4 < ${SEUILS_SKETCH.HUM_BASSE} % → IN2 (GPIO27) · ${SEUILS_SKETCH.BRUME_ON_S} s`,
+    detail: `Quand l’humidité de l’air passe sous HUM_BASSE (${SEUILS_SKETCH.HUM_BASSE} %) avec eau OK, la pompe diffuse une brume par cycles de ${SEUILS_SKETCH.BRUME_ON_S} s (pause ${SEUILS_SKETCH.BRUME_PAUSE_S} s) jusqu’à ${SEUILS_SKETCH.HUM_HAUTE} %.`,
   },
   {
     id: 'fan',
     libelle: 'Ventilation',
-    broches: 'DHT22 GPIO4 → Relais IN3 (GPIO25)',
-    detail:
-      'Si la température interne de l’enclos dépasse le seuil haut, le ventilateur 5 V se déclenche avec une hystérésis afin d’évacuer la chaleur et renouveler l’air.',
+    broches: `DHT22 GPIO4 > ${SEUILS_SKETCH.TEMP_HAUTE} °C → IN3 (GPIO25)`,
+    detail: `Si la température de l’enclos dépasse TEMP_HAUTE (${SEUILS_SKETCH.TEMP_HAUTE} °C), le ventilateur démarre et reste actif jusqu’à repasser sous TEMP_BASSE (${SEUILS_SKETCH.TEMP_BASSE} °C).`,
   },
   {
     id: 'food',
     libelle: 'Nourrissage',
-    broches: 'Cycle programmé ESP32 → Servo SG90 (GPIO19)',
-    detail:
-      'À l’heure du cycle quotidien programmé, le servomoteur ouvre la trappe du distributeur pour libérer une dose prédéfinie de granulés dans la mangeoire.',
+    broches: `Cycle ${SEUILS_SKETCH.FOOD_PERIODE_DEMO_S} s démo → Servo (GPIO19)`,
+    detail: `À chaque cycle programmé, le servomoteur ouvre la trappe à 90° pendant ${SEUILS_SKETCH.FOOD_OUVERT_S} s puis la referme à 0°.`,
   },
   {
     id: 'wire',
@@ -100,15 +111,24 @@ const SCENARIOS_DISPONIBLES: InfoScenario[] = [
   },
 ];
 
-// Vecteurs réutilisés hors de la boucle d'animation pour éviter des allocations mémoire
+// Vecteurs réutilisés hors de la boucle d'animation
 const _posCible = new THREE.Vector3();
 const _targetCible = new THREE.Vector3();
 const _projVec = new THREE.Vector3();
+const _pointerNdc = new THREE.Vector2();
 
 /**
- * Page présentant la maquette 3D interactive et la simulation des 5 scénarios.
+ * Page présentant la maquette 3D interactive synchronisée avec le Tableau de bord,
+ * les 5 scénarios issus de `sketch.ino`, et la fiche technique au clic sur un composant.
  */
-export function PageMaquette3D() {
+export function PageMaquette3D({
+  mesures,
+  automates,
+  onBasculerActionneur,
+  onBasculerEau,
+  onToutArreter,
+  onOuvrirTableauBord,
+}: PageMaquette3DProps) {
   const conteneurRef = useRef<HTMLDivElement | null>(null);
   const maquetteRef = useRef<MaquetteRefs | null>(null);
   const labelRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -123,26 +143,26 @@ export function PageMaquette3D() {
     cible: VUES_CAMERA[0].cible,
   });
 
-  const [scenarios, setScenarios] = useState<Record<CleScenario, boolean>>({
-    irr: false,
-    shade: false,
-    mist: false,
-    fan: false,
-    food: false,
-  });
   const [afficherCablage, setAfficherCablage] = useState(false);
   const [afficherEtiquettes, setAfficherEtiquettes] = useState(false);
   const [infoSelectionnee, setInfoSelectionnee] = useState<InfoScenario | null>(null);
+  const [ficheComposant, setFicheComposant] = useState<FicheComposant3D | null>(null);
 
-  // Refs synchronisées pour que la boucle WebGL lise toujours l'état le plus récent sans recréer la scène
-  const scenariosRef = useRef(scenarios);
-  scenariosRef.current = scenarios;
+  // Refs synchronisées pour que la boucle WebGL lise l'état partagé sans recréer la scène
+  const etat3dRef = useRef({ automates, eauOK: mesures.eauOK });
+  etat3dRef.current = { automates, eauOK: mesures.eauOK };
+
   const etiquettesVisiblesRef = useRef(afficherEtiquettes);
   etiquettesVisiblesRef.current = afficherEtiquettes;
 
   const demanderRenduRef = useRef<() => void>(() => {});
   const [vueActive, setVueActive] = useState<string>('globale');
   const [erreurWebgl, setErreurWebgl] = useState<string | null>(null);
+
+  // Déclencher un rendu dès que l'état simulé (Tableau de bord ou boutons 3D) change
+  useEffect(() => {
+    demanderRenduRef.current();
+  }, [automates, mesures.eauOK]);
 
   const selectionnerVue = (vue: VueCamera) => {
     setVueActive(vue.id);
@@ -175,24 +195,25 @@ export function PageMaquette3D() {
       return;
     }
 
-    const cle = info.id;
-    const prochainEtat = !scenarios[cle];
-    const nouvelEtat = { ...scenarios, [cle]: prochainEtat };
-    scenariosRef.current = nouvelEtat;
-    setScenarios(nouvelEtat);
-    setInfoSelectionnee(prochainEtat ? info : null);
-    demanderRenduRef.current();
+    onBasculerActionneur(info.id);
+    setInfoSelectionnee(info);
   };
 
-  const toutArreter = () => {
-    const etatVide = { irr: false, shade: false, mist: false, fan: false, food: false };
-    scenariosRef.current = etatVide;
-    setScenarios(etatVide);
-    setInfoSelectionnee(null);
-    demanderRenduRef.current();
+  const estScenarioActif = (id: CleScenario) => {
+    if (id === 'irr') return automates.irrigOn;
+    if (id === 'shade') return automates.ombreDeploye;
+    if (id === 'mist') return automates.brumeOn;
+    if (id === 'fan') return automates.ventilOn;
+    return automates.nourritureOn;
   };
 
-  const nbScenariosActifs = Object.values(scenarios).filter(Boolean).length;
+  const nbScenariosActifs = [
+    automates.irrigOn,
+    automates.ombreDeploye,
+    automates.brumeOn,
+    automates.ventilOn,
+    automates.nourritureOn,
+  ].filter(Boolean).length;
 
   useEffect(() => {
     const conteneur = conteneurRef.current;
@@ -310,6 +331,38 @@ export function PageMaquette3D() {
       renderer.compile(scene, camera);
     }
 
+    // Raycaster pour afficher la fiche technique au clic sur un composant 3D
+    const raycaster = new THREE.Raycaster();
+    let debutClicX = 0;
+    let debutClicY = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
+      debutClicX = e.clientX;
+      debutClicY = e.clientY;
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const distance = Math.hypot(e.clientX - debutClicX, e.clientY - debutClicY);
+      // Ignorer si l'utilisateur était en train de faire pivoter la maquette
+      if (distance >= 6) return;
+
+      const rect = canvas.getBoundingClientRect();
+      _pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      _pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(_pointerNdc, camera);
+      const touches = raycaster.intersectObjects(maquette.objetsCliquables, false);
+      if (touches.length > 0) {
+        const idComposant = touches[0].object.userData.composantId as string | undefined;
+        if (idComposant && FICHES_COMPOSANTS[idComposant]) {
+          setFicheComposant(FICHES_COMPOSANTS[idComposant]);
+        }
+      }
+    };
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointerup', onPointerUp);
+
     let frameId = 0;
     let timeoutId = 0;
     let renduEnCours = false;
@@ -366,7 +419,7 @@ export function PageMaquette3D() {
         dernierTemps = maintenant;
 
         let continuer = false;
-        const sc = scenariosRef.current;
+        const { automates: sc, eauOK } = etat3dRef.current;
 
         // 1. Transition douce de caméra
         if (transitionRef.current.active) {
@@ -393,8 +446,38 @@ export function PageMaquette3D() {
           continuer = true;
         }
 
-        // 2. Animation de la toile d'ombrage (GPIO18)
-        const cibleToile = sc.shade ? 1 : 0.08;
+        // 2. Niveau d'eau visuel dans le réservoir + position du flotteur
+        const cibleNiveau = eauOK ? 1.0 : 0.14;
+        if (Math.abs(maquette.volumeEau.scale.y - cibleNiveau) > 0.005) {
+          const s = THREE.MathUtils.damp(
+            maquette.volumeEau.scale.y,
+            cibleNiveau,
+            6,
+            dt,
+          );
+          maquette.volumeEau.scale.y = s;
+          maquette.volumeEau.position.y = 0.5 * s;
+          continuer = true;
+        } else {
+          maquette.volumeEau.scale.y = cibleNiveau;
+          maquette.volumeEau.position.y = 0.5 * cibleNiveau;
+        }
+
+        const cibleFlotteur = eauOK ? 1.0 : 0.72;
+        if (Math.abs(maquette.flotteurEau.position.y - cibleFlotteur) > 0.003) {
+          maquette.flotteurEau.position.y = THREE.MathUtils.damp(
+            maquette.flotteurEau.position.y,
+            cibleFlotteur,
+            6,
+            dt,
+          );
+          continuer = true;
+        } else {
+          maquette.flotteurEau.position.y = cibleFlotteur;
+        }
+
+        // 3. Animation de la toile d'ombrage (GPIO18)
+        const cibleToile = sc.ombreDeploye ? 1 : 0.08;
         if (Math.abs(maquette.toileOmbrage.scale.x - cibleToile) > 0.002) {
           maquette.toileOmbrage.scale.x = THREE.MathUtils.damp(
             maquette.toileOmbrage.scale.x,
@@ -407,8 +490,8 @@ export function PageMaquette3D() {
           maquette.toileOmbrage.scale.x = cibleToile;
         }
 
-        // 3. Animation de la trappe de nourriture (GPIO19)
-        const cibleTrappe = sc.food ? -1.15 : 0;
+        // 4. Animation de la trappe de nourriture (GPIO19)
+        const cibleTrappe = sc.nourritureOn ? -1.15 : 0;
         if (Math.abs(maquette.trappeNourriture.rotation.z - cibleTrappe) > 0.005) {
           maquette.trappeNourriture.rotation.z = THREE.MathUtils.damp(
             maquette.trappeNourriture.rotation.z,
@@ -421,15 +504,15 @@ export function PageMaquette3D() {
           maquette.trappeNourriture.rotation.z = cibleTrappe;
         }
 
-        // 4. Rotation du ventilateur (GPIO25)
-        if (sc.fan) {
+        // 5. Rotation du ventilateur (GPIO25)
+        if (sc.ventilOn) {
           maquette.palesVentilateur.rotation.x += dt * 16;
           continuer = true;
         }
 
-        // 5. Gouttes d'irrigation (GPIO26)
+        // 6. Gouttes d'irrigation (GPIO26)
         maquette.gouttesIrrigation.forEach((goutte, index) => {
-          if (sc.irr) {
+          if (sc.irrigOn) {
             goutte.position.y -= dt * 3.1;
             if (goutte.position.y < 1.28 || goutte.position.y > 2.7) {
               goutte.position.set(
@@ -442,11 +525,11 @@ export function PageMaquette3D() {
             goutte.position.y = -9;
           }
         });
-        if (sc.irr) continuer = true;
+        if (sc.irrigOn) continuer = true;
 
-        // 6. Granulés de nourriture (GPIO19)
+        // 7. Granulés de nourriture (GPIO19)
         maquette.granulesNourriture.forEach((granule) => {
-          if (sc.food) {
+          if (sc.nourritureOn) {
             granule.position.y -= dt * 2.2;
             if (granule.position.y < 0.32 || granule.position.y > 2.3) {
               granule.position.set(
@@ -459,10 +542,10 @@ export function PageMaquette3D() {
             granule.position.y = -9;
           }
         });
-        if (sc.food) continuer = true;
+        if (sc.nourritureOn) continuer = true;
 
-        // 7. Particules de brume dans l'enclos (GPIO27)
-        const cibleBrume = sc.mist ? 0.85 : 0;
+        // 8. Particules de brume dans l'enclos (GPIO27)
+        const cibleBrume = sc.brumeOn ? 0.85 : 0;
         if (Math.abs(maquette.materiauBrume.opacity - cibleBrume) > 0.01) {
           maquette.materiauBrume.opacity = THREE.MathUtils.damp(
             maquette.materiauBrume.opacity,
@@ -475,7 +558,7 @@ export function PageMaquette3D() {
           maquette.materiauBrume.opacity = cibleBrume;
         }
 
-        if (sc.mist) {
+        if (sc.brumeOn) {
           const attr = maquette.particulesBrume.geometry.attributes
             .position as THREE.BufferAttribute;
           const arr = maquette.positionsBrume;
@@ -547,6 +630,8 @@ export function PageMaquette3D() {
       cancelAnimationFrame(frameId);
       clearTimeout(timeoutId);
       observateur.disconnect();
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointerup', onPointerUp);
       controls.removeEventListener('start', onDebutInteraction);
       controls.removeEventListener('change', demanderRendu);
       canvas.removeEventListener('webglcontextlost', onContextePerdu);
@@ -585,20 +670,29 @@ export function PageMaquette3D() {
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <p className="text-sm font-medium text-[#4d5d53]">
-            Prototype physique · Simulation des 5 automatisations · Rotation et zoom
+            Synchronisée avec le Tableau de bord · Cliquer un composant 3D pour sa fiche
           </p>
           <h1 className="mt-1 text-2xl font-bold text-[#16211a] sm:text-4xl">
             Maquette 3D interactive
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => selectionnerVue(VUES_CAMERA[0])}
-          className="inline-flex min-h-11 items-center gap-2 self-start whitespace-nowrap rounded-lg border border-[#cfd6cc] bg-white px-4 py-2 text-sm font-medium text-[#16211a] transition-colors hover:bg-[#f0f3ee] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6e43] sm:self-auto"
-        >
-          <RotateCcw className="h-4 w-4" />
-          Réinitialiser la vue
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onOuvrirTableauBord}
+            className="min-h-11 whitespace-nowrap rounded-lg border border-[#cfd6cc] bg-white px-4 py-2 text-sm font-medium text-[#16211a] transition-colors hover:bg-[#f0f3ee] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6e43]"
+          >
+            Régler les valeurs simulées
+          </button>
+          <button
+            type="button"
+            onClick={() => selectionnerVue(VUES_CAMERA[0])}
+            className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg border border-[#cfd6cc] bg-white px-4 py-2 text-sm font-medium text-[#16211a] transition-colors hover:bg-[#f0f3ee] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6e43]"
+          >
+            <RotateCcw className="h-4 w-4" />
+            Réinitialiser la vue
+          </button>
+        </div>
       </div>
 
       {/* Conteneur de la scène 3D + barre de caméra + boutons de scénarios */}
@@ -659,20 +753,85 @@ export function PageMaquette3D() {
           </div>
 
           <p className="text-xs text-[#4d5d53]">
-            Glisser pour pivoter · Molette ou pincement pour zoomer
+            Glisser : pivoter · Molette : zoomer · Cliquer un objet : voir sa fiche
           </p>
         </div>
 
-        {/* Barre de simulation des 5 scénarios + câblage 3D + étiquettes */}
-        <div className="border-t border-[#e2e6e0] bg-[#f7f8f6] px-4 py-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs font-semibold text-[#4d5d53]">
-              Simuler un scénario ou inspecter la maquette
+        {/* Fiche composant affichée au clic sur un objet 3D */}
+        {ficheComposant && (
+          <div className="border-t border-[#cfe0d5] bg-[#eef4f0] px-4 py-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-medium text-[#1f6e43]">
+                  Composant sélectionné · {ficheComposant.zone}
+                </p>
+                <h2 className="mt-0.5 text-base font-bold text-[#16211a]">
+                  {ficheComposant.nom}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFicheComposant(null)}
+                aria-label="Fermer la fiche composant"
+                className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg border border-[#c3d5c9] bg-white text-[#16211a] hover:bg-[#f7f8f6]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <p className="mt-2 text-sm leading-relaxed text-[#35443b]">
+              {ficheComposant.role}
             </p>
+            <dl className="mt-3 grid gap-3 border-t border-[#d8e6dd] pt-3 text-xs sm:grid-cols-3">
+              <div>
+                <dt className="text-[#4d5d53]">Brochage ESP32</dt>
+                <dd className="mt-0.5 font-mono font-semibold text-[#16211a]">
+                  {ficheComposant.broche}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[#4d5d53]">Alimentation</dt>
+                <dd className="mt-0.5 font-medium text-[#16211a]">
+                  {ficheComposant.alimentation}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[#4d5d53]">Dans sketch.ino</dt>
+                <dd className="mt-0.5 font-medium text-[#16211a]">
+                  {ficheComposant.detailSketch}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        )}
+
+        {/* Barre de simulation des 5 scénarios + état réservoir + câblage 3D + étiquettes */}
+        <div className="border-t border-[#e2e6e0] bg-[#f7f8f6] px-4 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#4d5d53]">
+              <span className="font-semibold text-[#16211a]">
+                Mesures simulées en cours :
+              </span>
+              <span className="font-mono tabular-nums">Sol {mesures.sol}</span>
+              <span className="font-mono tabular-nums">LDR {mesures.lux}</span>
+              <span className="font-mono tabular-nums">
+                Air {mesures.humiditeAir}% · {mesures.temperatureAir.toFixed(1)}°C
+              </span>
+              <span
+                className={`font-semibold ${
+                  mesures.eauOK ? 'text-[#1f6e43]' : 'text-[#b4531f]'
+                }`}
+              >
+                {mesures.eauOK ? 'Eau OK' : 'Réservoir vide'}
+              </span>
+            </div>
+
             {nbScenariosActifs > 0 && (
               <button
                 type="button"
-                onClick={toutArreter}
+                onClick={() => {
+                  onToutArreter();
+                  setInfoSelectionnee(null);
+                }}
                 className="min-h-9 whitespace-nowrap text-xs font-semibold text-[#b4531f] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6e43]"
               >
                 Tout arrêter ({nbScenariosActifs} actif{nbScenariosActifs > 1 ? 's' : ''})
@@ -687,7 +846,7 @@ export function PageMaquette3D() {
                   ? afficherCablage
                   : item.id === 'lab'
                     ? afficherEtiquettes
-                    : scenarios[item.id];
+                    : estScenarioActif(item.id);
               return (
                 <button
                   key={item.id}
@@ -705,10 +864,36 @@ export function PageMaquette3D() {
                 </button>
               );
             })}
+
+            <button
+              type="button"
+              aria-pressed={!mesures.eauOK}
+              onClick={onBasculerEau}
+              className={`min-h-11 whitespace-nowrap rounded-lg border px-3.5 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6e43] ${
+                !mesures.eauOK
+                  ? 'border-[#b4531f] bg-[#b4531f] text-white'
+                  : 'border-[#cfd6cc] bg-white text-[#16211a] hover:bg-[#fdf3ee]'
+              }`}
+            >
+              {mesures.eauOK ? 'Simuler réservoir vide' : 'Réservoir vide · Actif'}
+            </button>
           </div>
 
+          {/* Alerte visuelle si réservoir vide bloque une demande d'eau */}
+          {!mesures.eauOK &&
+            (mesures.sol > SEUILS_SKETCH.SOL_SEC ||
+              mesures.humiditeAir < SEUILS_SKETCH.HUM_BASSE) && (
+              <div
+                role="status"
+                className="mt-3 rounded-lg border border-[#e3b8a0] bg-[#fdf3ee] px-4 py-2.5 text-sm font-medium text-[#7a3511]"
+              >
+                Sécurité flotteur (GPIO32) : le réservoir est vide, les pompes
+                d’irrigation et de brumisation restent bloquées malgré la demande.
+              </div>
+            )}
+
           {/* Explication de la règle de déclenchement */}
-          <div className="mt-4 rounded-lg border border-[#e2e6e0] bg-white p-4">
+          <div className="mt-3 rounded-lg border border-[#e2e6e0] bg-white p-4">
             {infoSelectionnee ? (
               <div>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -725,8 +910,9 @@ export function PageMaquette3D() {
               </div>
             ) : (
               <p className="text-sm text-[#4d5d53]">
-                Activez l’un des 5 scénarios ci-dessus pour observer la réaction de
-                l’actionneur en 3D et afficher sa règle de déclenchement.
+                Activez un scénario, ajustez les capteurs dans le Tableau de bord ou
+                cliquez directement sur un élément de la maquette 3D pour afficher sa
+                fiche technique.
               </p>
             )}
           </div>

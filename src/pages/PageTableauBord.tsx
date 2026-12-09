@@ -1,178 +1,50 @@
-import { useState } from 'react';
+import {
+  PRESETS_SIMULATION,
+  SEUILS_SKETCH,
+  decrireActionneurs,
+  type EtatsAutomates,
+  type MesuresSimulees,
+} from '../data/simulationLogic';
 
-interface MesuresSimulees {
-  humiditeSol: number;
-  temperatureAir: number;
-  humiditeAir: number;
-  luminosite: number;
-  niveauEauOk: boolean;
-  cycleNourriture: boolean;
-}
-
-interface EtatActionneur {
-  nom: string;
-  broche: string;
-  actif: boolean;
-  bloqueSecurite?: boolean;
-  statutTexte: string;
-  justification: string;
-}
-
-const SEUILS_SIMULATION = {
-  solBas: 35,
-  lumiereForte: 75,
-  airHumiditeBasse: 70,
-  temperatureHaute: 30,
-};
-
-const PRESETS_SIMULATION: { id: string; libelle: string; valeurs: MesuresSimulees }[] = [
-  {
-    id: 'normal',
-    libelle: 'Conditions normales',
-    valeurs: {
-      humiditeSol: 58,
-      temperatureAir: 25,
-      humiditeAir: 78,
-      luminosite: 45,
-      niveauEauOk: true,
-      cycleNourriture: false,
-    },
-  },
-  {
-    id: 'soleil',
-    libelle: 'Sol sec et fort soleil',
-    valeurs: {
-      humiditeSol: 22,
-      temperatureAir: 28,
-      humiditeAir: 74,
-      luminosite: 88,
-      niveauEauOk: true,
-      cycleNourriture: false,
-    },
-  },
-  {
-    id: 'canicule',
-    libelle: 'Enclos chaud et sec',
-    valeurs: {
-      humiditeSol: 50,
-      temperatureAir: 34,
-      humiditeAir: 52,
-      luminosite: 68,
-      niveauEauOk: true,
-      cycleNourriture: false,
-    },
-  },
-  {
-    id: 'eau-basse',
-    libelle: 'Réservoir vide (sécurité)',
-    valeurs: {
-      humiditeSol: 18,
-      temperatureAir: 33,
-      humiditeAir: 48,
-      luminosite: 82,
-      niveauEauOk: false,
-      cycleNourriture: false,
-    },
-  },
-];
-
-/**
- * Calcule l'état logique des 5 actionneurs à partir des valeurs simulées.
- * Reproduit fidèlement les règles de décision prévues pour l'ESP32.
- */
-function calculerEtatsActionneurs(mesures: MesuresSimulees): EtatActionneur[] {
-  const besoinIrrigation = mesures.humiditeSol < SEUILS_SIMULATION.solBas;
-  const irrigationActive = besoinIrrigation && mesures.niveauEauOk;
-
-  const ombrageActif = mesures.luminosite > SEUILS_SIMULATION.lumiereForte;
-
-  const besoinBrumisation = mesures.humiditeAir < SEUILS_SIMULATION.airHumiditeBasse;
-  const brumisationActive = besoinBrumisation && mesures.niveauEauOk;
-
-  const ventilationActive = mesures.temperatureAir > SEUILS_SIMULATION.temperatureHaute;
-
-  return [
-    {
-      nom: 'Pompe d’irrigation (Relais IN1)',
-      broche: 'GPIO26',
-      actif: irrigationActive,
-      bloqueSecurite: besoinIrrigation && !mesures.niveauEauOk,
-      statutTexte: irrigationActive
-        ? 'Active'
-        : besoinIrrigation && !mesures.niveauEauOk
-          ? 'Bloquée (eau basse)'
-          : 'Arrêt',
-      justification:
-        besoinIrrigation && !mesures.niveauEauOk
-          ? `Sol sous ${SEUILS_SIMULATION.solBas} %, mais flotteur GPIO32 en niveau bas : pompe protégée.`
-          : irrigationActive
-            ? `Humidité du sol (${mesures.humiditeSol} %) inférieure au seuil de ${SEUILS_SIMULATION.solBas} %.`
-            : `Humidité du sol suffisante (${mesures.humiditeSol} % ≥ ${SEUILS_SIMULATION.solBas} %).`,
-    },
-    {
-      nom: 'Servo ombrage (SG90)',
-      broche: 'GPIO18',
-      actif: ombrageActif,
-      statutTexte: ombrageActif ? 'Voile déployé' : 'Voile replié',
-      justification: ombrageActif
-        ? `Luminosité (${mesures.luminosite} %) supérieure au seuil de ${SEUILS_SIMULATION.lumiereForte} %.`
-        : `Ensoleillement modéré (${mesures.luminosite} % ≤ ${SEUILS_SIMULATION.lumiereForte} %).`,
-    },
-    {
-      nom: 'Pompe de brumisation (Relais IN2)',
-      broche: 'GPIO27',
-      actif: brumisationActive,
-      bloqueSecurite: besoinBrumisation && !mesures.niveauEauOk,
-      statutTexte: brumisationActive
-        ? 'Active (cycles courts)'
-        : besoinBrumisation && !mesures.niveauEauOk
-          ? 'Bloquée (eau basse)'
-          : 'Arrêt',
-      justification:
-        besoinBrumisation && !mesures.niveauEauOk
-          ? `Air sous ${SEUILS_SIMULATION.airHumiditeBasse} %, mais flotteur GPIO32 en niveau bas : pompe protégée.`
-          : brumisationActive
-            ? `Humidité de l’air (${mesures.humiditeAir} %) inférieure au seuil de ${SEUILS_SIMULATION.airHumiditeBasse} %.`
-            : `Hygrométrie de l’enclos correcte (${mesures.humiditeAir} % ≥ ${SEUILS_SIMULATION.airHumiditeBasse} %).`,
-    },
-    {
-      nom: 'Mini-ventilateur 5 V (Relais IN3)',
-      broche: 'GPIO25',
-      actif: ventilationActive,
-      statutTexte: ventilationActive ? 'Actif' : 'Arrêt',
-      justification: ventilationActive
-        ? `Température enclos (${mesures.temperatureAir} °C) supérieure au seuil de ${SEUILS_SIMULATION.temperatureHaute} °C.`
-        : `Température maîtrisée (${mesures.temperatureAir} °C ≤ ${SEUILS_SIMULATION.temperatureHaute} °C).`,
-    },
-    {
-      nom: 'Servo nourriture (SG90)',
-      broche: 'GPIO19',
-      actif: mesures.cycleNourriture,
-      statutTexte: mesures.cycleNourriture ? 'Trappe ouverte' : 'Trappe fermée',
-      justification: mesures.cycleNourriture
-        ? 'Cycle quotidien simulé déclenché : libération d’une dose dans la mangeoire.'
-        : 'En attente du prochain cycle journalier programmé.',
-    },
-  ];
+interface PageTableauBordProps {
+  mesures: MesuresSimulees;
+  automates: EtatsAutomates;
+  onChangerMesures: (
+    maj: MesuresSimulees | ((precedent: MesuresSimulees) => MesuresSimulees),
+  ) => void;
+  onOuvrirMaquette3D: () => void;
 }
 
 /**
- * Tableau de bord interactif utilisant uniquement des valeurs simulées localement.
- * Permet de démontrer devant le jury la logique de déclenchement de l'ESP32.
+ * Tableau de bord interactif synchronisé avec la Maquette 3D.
+ * Tous les seuils et l'hystérésis proviennent exactement de `sketch.ino`.
  */
-export function PageTableauBord() {
-  const [mesures, setMesures] = useState<MesuresSimulees>(PRESETS_SIMULATION[0].valeurs);
-  const etatsActionneurs = calculerEtatsActionneurs(mesures);
+export function PageTableauBord({
+  mesures,
+  automates,
+  onChangerMesures,
+  onOuvrirMaquette3D,
+}: PageTableauBordProps) {
+  const etatsActionneurs = decrireActionneurs(mesures, automates);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-      <div className="max-w-3xl">
-        <p className="text-sm font-medium text-[#4d5d53]">
-          Simulation logique locale · Sans connexion ESP32
-        </p>
-        <h1 className="mt-1 text-2xl font-bold text-[#16211a] sm:text-4xl">
-          Tableau de bord (valeurs simulées)
-        </h1>
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div className="max-w-3xl">
+          <p className="text-sm font-medium text-[#4d5d53]">
+            Simulation alignée sur sketch.ino · Synchronisée avec la Maquette 3D
+          </p>
+          <h1 className="mt-1 text-2xl font-bold text-[#16211a] sm:text-4xl">
+            Tableau de bord (valeurs simulées)
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={onOuvrirMaquette3D}
+          className="min-h-11 self-start whitespace-nowrap rounded-lg bg-[#1f6e43] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#175534] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6e43] sm:self-auto"
+        >
+          Voir l’effet sur la Maquette 3D
+        </button>
       </div>
 
       {/* Avertissement explicite indiquant que les données sont simulées */}
@@ -181,12 +53,13 @@ export function PageTableauBord() {
         className="mt-5 rounded-xl border border-[#e0c89c] bg-[#fdf8ed] px-5 py-4 text-sm text-[#4f3a12]"
       >
         <p className="font-semibold">
-          Données simulées à des fins de démonstration pédagogique
+          Données simulées localement (non connectées à un ESP32 réel)
         </p>
         <p className="mt-1 leading-relaxed">
-          Les valeurs ci-dessous ne proviennent pas d’un ESP32 connecté en direct.
-          Déplacez les curseurs ou choisissez un scénario pour observer comment le
-          programme réagit et protège les pompes lorsque le réservoir est vide.
+          Les curseurs utilisent les mêmes valeurs brutes ADC (0–4095) et les mêmes
+          zones d’hystérésis que votre programme <span className="font-mono text-xs">sketch.ino</span>.
+          Toute modification ici anime directement les actionneurs et le niveau d’eau
+          dans la Maquette 3D.
         </p>
       </div>
 
@@ -200,7 +73,7 @@ export function PageTableauBord() {
           <button
             key={preset.id}
             type="button"
-            onClick={() => setMesures(preset.valeurs)}
+            onClick={() => onChangerMesures(preset.mesures)}
             className="min-h-11 whitespace-nowrap rounded-lg border border-[#cfd6cc] bg-white px-4 py-2 text-sm font-semibold text-[#16211a] transition-colors hover:bg-[#eef4f0] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6e43]"
           >
             {preset.libelle}
@@ -210,69 +83,73 @@ export function PageTableauBord() {
 
       {/* Grille principale : Capteurs simulés à gauche, Actionneurs calculés à droite */}
       <div className="mt-8 grid gap-8 lg:grid-cols-12">
-        {/* Colonne gauche : curseurs des capteurs simulés */}
+        {/* Colonne gauche : curseurs des capteurs simulés (plages exactes sketch.ino) */}
         <section className="rounded-xl border border-[#e2e6e0] bg-white p-6 lg:col-span-6">
           <h2 className="text-lg font-bold text-[#16211a]">
             Entrées capteurs simulées
           </h2>
           <p className="mt-1 text-xs text-[#4d5d53]">
-            Seuils d’exemple utilisés ici (étalonnables sur le prototype réel).
+            Plages et seuils exacts définis dans <span className="font-mono">sketch.ino</span>.
           </p>
 
           <div className="mt-6 space-y-5">
-            {/* Humidité du sol */}
+            {/* Humidité du sol (ADC 0..4095, sec = valeur haute) */}
             <div>
               <div className="flex items-baseline justify-between gap-2">
                 <label htmlFor="sim-sol" className="text-sm font-semibold text-[#16211a]">
-                  Humidité du sol (GPIO34)
+                  Sol capacitif GPIO34 (sec = valeur haute)
                 </label>
                 <span className="font-mono text-sm font-semibold tabular-nums text-[#1f6e43]">
-                  {mesures.humiditeSol} %
+                  {mesures.sol} / 4095
                 </span>
               </div>
               <input
                 id="sim-sol"
                 type="range"
                 min={0}
-                max={100}
-                value={mesures.humiditeSol}
+                max={4095}
+                step={25}
+                value={mesures.sol}
                 onChange={(e) =>
-                  setMesures((m) => ({ ...m, humiditeSol: Number(e.target.value) }))
+                  onChangerMesures((m) => ({ ...m, sol: Number(e.target.value) }))
                 }
                 className="mt-2 h-2 w-full cursor-pointer accent-[#1f6e43]"
               />
               <p className="mt-1 text-xs text-[#4d5d53]">
-                Déclenche l’arrosage sous {SEUILS_SIMULATION.solBas} %
+                Déclenche au-dessus de SOL_SEC ({SEUILS_SKETCH.SOL_SEC}) · Coupe sous
+                SOL_HUMIDE ({SEUILS_SKETCH.SOL_HUMIDE})
               </p>
             </div>
 
-            {/* Luminosité */}
+            {/* Luminosité LDR (ADC 0..4095) */}
             <div>
               <div className="flex items-baseline justify-between gap-2">
                 <label htmlFor="sim-ldr" className="text-sm font-semibold text-[#16211a]">
-                  Luminosité LDR (GPIO35)
+                  Luminosité LDR GPIO35 (ADC 12 bits)
                 </label>
                 <span className="font-mono text-sm font-semibold tabular-nums text-[#1f6e43]">
-                  {mesures.luminosite} %
+                  {mesures.lux} / 4095
                 </span>
               </div>
               <input
                 id="sim-ldr"
                 type="range"
                 min={0}
-                max={100}
-                value={mesures.luminosite}
+                max={4095}
+                step={25}
+                value={mesures.lux}
                 onChange={(e) =>
-                  setMesures((m) => ({ ...m, luminosite: Number(e.target.value) }))
+                  onChangerMesures((m) => ({ ...m, lux: Number(e.target.value) }))
                 }
                 className="mt-2 h-2 w-full cursor-pointer accent-[#1f6e43]"
               />
               <p className="mt-1 text-xs text-[#4d5d53]">
-                Déploie le voile d’ombrage au-dessus de {SEUILS_SIMULATION.lumiereForte} %
+                Déploie au-dessus de LUX_FORT ({SEUILS_SKETCH.LUX_FORT}) · Replie sous
+                LUX_FAIBLE ({SEUILS_SKETCH.LUX_FAIBLE})
               </p>
             </div>
 
-            {/* Humidité de l'air */}
+            {/* Humidité de l'air DHT22 */}
             <div>
               <div className="flex items-baseline justify-between gap-2">
                 <label htmlFor="sim-air" className="text-sm font-semibold text-[#16211a]">
@@ -287,40 +164,47 @@ export function PageTableauBord() {
                 type="range"
                 min={20}
                 max={100}
+                step={1}
                 value={mesures.humiditeAir}
                 onChange={(e) =>
-                  setMesures((m) => ({ ...m, humiditeAir: Number(e.target.value) }))
+                  onChangerMesures((m) => ({ ...m, humiditeAir: Number(e.target.value) }))
                 }
                 className="mt-2 h-2 w-full cursor-pointer accent-[#1f6e43]"
               />
               <p className="mt-1 text-xs text-[#4d5d53]">
-                Déclenche la brumisation sous {SEUILS_SIMULATION.airHumiditeBasse} %
+                Déclenche sous HUM_BASSE ({SEUILS_SKETCH.HUM_BASSE} %) · Coupe au-dessus de
+                HUM_HAUTE ({SEUILS_SKETCH.HUM_HAUTE} %)
               </p>
             </div>
 
-            {/* Température de l'air */}
+            {/* Température de l'air DHT22 */}
             <div>
               <div className="flex items-baseline justify-between gap-2">
                 <label htmlFor="sim-temp" className="text-sm font-semibold text-[#16211a]">
                   Température enclos DHT22 (GPIO4)
                 </label>
                 <span className="font-mono text-sm font-semibold tabular-nums text-[#1f6e43]">
-                  {mesures.temperatureAir} °C
+                  {mesures.temperatureAir.toFixed(1)} °C
                 </span>
               </div>
               <input
                 id="sim-temp"
                 type="range"
-                min={15}
-                max={45}
+                min={18}
+                max={42}
+                step={0.5}
                 value={mesures.temperatureAir}
                 onChange={(e) =>
-                  setMesures((m) => ({ ...m, temperatureAir: Number(e.target.value) }))
+                  onChangerMesures((m) => ({
+                    ...m,
+                    temperatureAir: Number(e.target.value),
+                  }))
                 }
                 className="mt-2 h-2 w-full cursor-pointer accent-[#1f6e43]"
               />
               <p className="mt-1 text-xs text-[#4d5d53]">
-                Active la ventilation au-dessus de {SEUILS_SIMULATION.temperatureHaute} °C
+                Démarre au-dessus de TEMP_HAUTE ({SEUILS_SKETCH.TEMP_HAUTE} °C) · Coupe sous
+                TEMP_BASSE ({SEUILS_SKETCH.TEMP_BASSE} °C)
               </p>
             </div>
 
@@ -328,54 +212,63 @@ export function PageTableauBord() {
             <div className="grid gap-3 border-t border-[#ecefe9] pt-5 sm:grid-cols-2">
               <button
                 type="button"
-                aria-pressed={mesures.niveauEauOk}
+                aria-pressed={mesures.eauOK}
                 onClick={() =>
-                  setMesures((m) => ({ ...m, niveauEauOk: !m.niveauEauOk }))
+                  onChangerMesures((m) => ({ ...m, eauOK: !m.eauOK }))
                 }
                 className={`min-h-11 rounded-lg border px-4 py-2.5 text-left text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6e43] ${
-                  mesures.niveauEauOk
+                  mesures.eauOK
                     ? 'border-[#1f6e43] bg-[#eef4f0] text-[#16211a]'
                     : 'border-[#b4531f] bg-[#fdf3ee] text-[#7a3511]'
                 }`}
               >
                 <span className="block text-xs font-normal text-[#4d5d53]">
-                  Flotteur (GPIO32)
+                  PIN_NIVEAU (GPIO32 · INPUT_PULLUP)
                 </span>
-                {mesures.niveauEauOk ? 'Réservoir : Niveau OK' : 'Réservoir : Niveau BAS'}
+                {mesures.eauOK ? 'LOW : Eau présente (OK)' : 'HIGH : Réservoir vide'}
               </button>
 
               <button
                 type="button"
-                aria-pressed={mesures.cycleNourriture}
+                aria-pressed={mesures.nourritureActive}
                 onClick={() =>
-                  setMesures((m) => ({ ...m, cycleNourriture: !m.cycleNourriture }))
+                  onChangerMesures((m) => ({
+                    ...m,
+                    nourritureActive: !m.nourritureActive,
+                  }))
                 }
                 className={`min-h-11 rounded-lg border px-4 py-2.5 text-left text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1f6e43] ${
-                  mesures.cycleNourriture
+                  mesures.nourritureActive
                     ? 'border-[#1f6e43] bg-[#1f6e43] text-white'
                     : 'border-[#cfd6cc] bg-[#f7f8f6] text-[#16211a]'
                 }`}
               >
                 <span
                   className={`block text-xs font-normal ${
-                    mesures.cycleNourriture ? 'text-white/85' : 'text-[#4d5d53]'
+                    mesures.nourritureActive ? 'text-white/85' : 'text-[#4d5d53]'
                   }`}
                 >
-                  Cycle programmé
+                  FOOD_PERIODE ({SEUILS_SKETCH.FOOD_PERIODE_DEMO_S} s démo)
                 </span>
-                {mesures.cycleNourriture ? 'Nourrissage : En cours' : 'Nourrissage : En attente'}
+                {mesures.nourritureActive
+                  ? 'Cycle nourriture : Actif'
+                  : 'Cycle nourriture : En attente'}
               </button>
             </div>
           </div>
         </section>
 
-        {/* Colonne droite : état simulé des 5 actionneurs */}
+        {/* Colonne droite : état simulé des 5 actionneurs avec hystérésis */}
         <section className="rounded-xl border border-[#e2e6e0] bg-white p-6 lg:col-span-6">
           <h2 className="text-lg font-bold text-[#16211a]">
-            État calculé des 5 actionneurs (simulé)
+            État calculé des 5 actionneurs (hystérésis incluse)
           </h2>
           <p className="mt-1 text-xs text-[#4d5d53]">
-            Mise à jour instantanée selon les règles de décision de l’ESP32.
+            Reproduit exactement <span className="font-mono">gererIrrigation</span>,{' '}
+            <span className="font-mono">gererOmbrage</span>,{' '}
+            <span className="font-mono">gererBrume</span>,{' '}
+            <span className="font-mono">gererVentilation</span> et{' '}
+            <span className="font-mono">gererNourriture</span>.
           </p>
 
           <div className="mt-5 divide-y divide-[#ecefe9]">
@@ -403,6 +296,9 @@ export function PageTableauBord() {
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#35443b]">
                   {act.justification}
+                </p>
+                <p className="mt-1 font-mono text-[11px] text-[#4d5d53]">
+                  {act.regleSketch}
                 </p>
               </article>
             ))}

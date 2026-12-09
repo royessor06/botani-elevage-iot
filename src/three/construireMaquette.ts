@@ -8,14 +8,15 @@ export interface EtiquetteComposant {
 }
 
 /**
- * Références vers les pièces animées, particules, fils 3D et étiquettes.
- * Permet de piloter les 5 scénarios sans reconstruire la scène.
+ * Références vers les pièces animées, particules, fils 3D, étiquettes et cibles cliquables.
  */
 export interface MaquetteRefs {
   racine: THREE.Group;
   toileOmbrage: THREE.Group;
   palesVentilateur: THREE.Group;
   trappeNourriture: THREE.Group;
+  volumeEau: THREE.Mesh;
+  flotteurEau: THREE.Mesh;
   gouttesIrrigation: THREE.Mesh[];
   particulesBrume: THREE.Points;
   materiauBrume: THREE.PointsMaterial;
@@ -23,6 +24,7 @@ export interface MaquetteRefs {
   granulesNourriture: THREE.Mesh[];
   groupeFils: THREE.Group;
   etiquettes: EtiquetteComposant[];
+  objetsCliquables: THREE.Object3D[];
   nettoyerRessources: () => void;
 }
 
@@ -36,6 +38,13 @@ export function construireMaquette(): MaquetteRefs {
   // Mémorisation des géométries et matériaux pour libérer la mémoire proprement à la fermeture
   const geometries: THREE.BufferGeometry[] = [];
   const materiaux: THREE.Material[] = [];
+  const objetsCliquables: THREE.Object3D[] = [];
+
+  const enregistrerCliquable = (objet: THREE.Object3D, composantId: string) => {
+    objet.userData.composantId = composantId;
+    objetsCliquables.push(objet);
+    return objet;
+  };
 
   const creerMateriau = (
     couleur: number,
@@ -189,8 +198,14 @@ export function construireMaquette(): MaquetteRefs {
   ajouterBoite(11.6, 0.3, 7.4, matSocle, 0, -0.15, 0);
 
   // 2. Bac botanique (côté gauche : x = -2.7)
-  ajouterBoite(4.4, 1.2, 4.6, matBoisBac, -2.7, 0.6, 0);
-  ajouterBoite(4.1, 0.06, 4.3, matTerreau, -2.7, 1.21, 0);
+  enregistrerCliquable(
+    ajouterBoite(4.4, 1.2, 4.6, matBoisBac, -2.7, 0.6, 0),
+    'bac_botanique',
+  );
+  enregistrerCliquable(
+    ajouterBoite(4.1, 0.06, 4.3, matTerreau, -2.7, 1.21, 0),
+    'bac_botanique',
+  );
 
   const positionsPlantes: [number, number][] = [
     [-3.8, -1.2],
@@ -202,15 +217,30 @@ export function construireMaquette(): MaquetteRefs {
   ];
   positionsPlantes.forEach(([px, pz], idx) => {
     const hauteur = 0.58 + (idx % 2) * 0.26;
-    ajouterCylindre(0.04, 0.05, hauteur, matTige, px, 1.22 + hauteur / 2, pz);
+    enregistrerCliquable(
+      ajouterCylindre(0.04, 0.05, hauteur, matTige, px, 1.22 + hauteur / 2, pz),
+      'bac_botanique',
+    );
     const matFeuille = matsFeuilles[idx % matsFeuilles.length];
-    ajouterSphere(0.35 + (idx % 3) * 0.07, matFeuille, px, 1.28 + hauteur, pz);
-    ajouterSphere(0.22, matFeuille, px + 0.18, 1.15 + hauteur, pz + 0.12);
+    enregistrerCliquable(
+      ajouterSphere(0.35 + (idx % 3) * 0.07, matFeuille, px, 1.28 + hauteur, pz),
+      'bac_botanique',
+    );
+    enregistrerCliquable(
+      ajouterSphere(0.22, matFeuille, px + 0.18, 1.15 + hauteur, pz + 0.12),
+      'bac_botanique',
+    );
   });
 
   // Capteur d'humidité du sol capacitif (GPIO34)
-  ajouterBoite(0.28, 0.9, 0.05, matNoirMat, -3.5, 1.18, 1.4);
-  ajouterBoite(0.3, 0.24, 0.1, matOrange, -3.5, 1.72, 1.4);
+  enregistrerCliquable(
+    ajouterBoite(0.28, 0.9, 0.05, matNoirMat, -3.5, 1.18, 1.4),
+    'sol',
+  );
+  enregistrerCliquable(
+    ajouterBoite(0.3, 0.24, 0.1, matOrange, -3.5, 1.72, 1.4),
+    'sol',
+  );
 
   // 3. Portique et dispositif d'ombrage motorisé (au-dessus du bac botanique)
   const poteauxOmbrage: [number, number][] = [
@@ -232,14 +262,27 @@ export function construireMaquette(): MaquetteRefs {
   racine.add(toileOmbrage);
   const toileMesh = ajouterBoite(4.4, 0.04, 4.6, matToile, 2.2, 0, 0, toileOmbrage, false);
   toileMesh.renderOrder = 3;
+  enregistrerCliquable(toileMesh, 'servo_ombre');
 
   // Servomoteur SG90 ombrage (GPIO18) + Photorésistance LDR (GPIO35)
-  ajouterBoite(0.46, 0.38, 0.34, matBleuServo, -4.9, 3.5, 2.3);
-  ajouterBoite(0.22, 0.08, 0.16, matBlanc, -4.9, 3.75, 2.3);
-  ajouterCylindre(0.12, 0.12, 0.06, matRouge, -0.5, 3.75, 2.3);
+  enregistrerCliquable(
+    ajouterBoite(0.46, 0.38, 0.34, matBleuServo, -4.9, 3.5, 2.3),
+    'servo_ombre',
+  );
+  enregistrerCliquable(
+    ajouterBoite(0.22, 0.08, 0.16, matBlanc, -4.9, 3.75, 2.3),
+    'servo_ombre',
+  );
+  enregistrerCliquable(
+    ajouterCylindre(0.12, 0.12, 0.06, matRouge, -0.5, 3.75, 2.3),
+    'ldr',
+  );
 
   // 4. Enclos d'escargots (côté droit : x = +2.7)
-  ajouterBoite(4.2, 0.2, 4.4, matSubstratEnclos, 2.7, 0.1, 0);
+  enregistrerCliquable(
+    ajouterBoite(4.2, 0.2, 4.4, matSubstratEnclos, 2.7, 0.1, 0),
+    'enclos_escargots',
+  );
   const paroisEnclos = ajouterBoite(4.4, 2.2, 4.6, matVerre, 2.7, 1.1, 0, racine, false);
   paroisEnclos.renderOrder = 2;
 
@@ -268,11 +311,18 @@ export function construireMaquette(): MaquetteRefs {
 
     const corps = ajouterSphere(0.15, matCorpsEscargot, 0, 0, 0, escargot);
     corps.scale.set(1.85, 0.48, 0.75);
-    ajouterSphere(0.19, matCoquilleEscargot, -0.04, 0.14, 0, escargot);
+    enregistrerCliquable(corps, 'enclos_escargots');
+    enregistrerCliquable(
+      ajouterSphere(0.19, matCoquilleEscargot, -0.04, 0.14, 0, escargot),
+      'enclos_escargots',
+    );
   });
 
   // Capteur DHT22 (GPIO4) sur la paroi de l'enclos
-  ajouterBoite(0.32, 0.48, 0.18, matBlanc, 2.0, 1.0, 1.6);
+  enregistrerCliquable(
+    ajouterBoite(0.32, 0.48, 0.18, matBlanc, 2.0, 1.0, 1.6),
+    'dht',
+  );
 
   // Ventilateur 5 V (GPIO25 via relais IN3)
   const palesVentilateur = new THREE.Group();
@@ -286,11 +336,16 @@ export function construireMaquette(): MaquetteRefs {
   carterMesh.position.copy(palesVentilateur.position);
   carterMesh.castShadow = true;
   racine.add(carterMesh);
+  enregistrerCliquable(carterMesh, 'ventilateur');
 
-  ajouterCylindre(0.12, 0.12, 0.12, matNoirMat, 0, 0, 0, palesVentilateur);
+  enregistrerCliquable(
+    ajouterCylindre(0.12, 0.12, 0.12, matNoirMat, 0, 0, 0, palesVentilateur),
+    'ventilateur',
+  );
   for (let i = 0; i < 3; i += 1) {
     const pale = ajouterBoite(0.04, 0.92, 0.18, matNoirMat, 0, 0, 0, palesVentilateur);
     pale.rotation.x = (i * Math.PI) / 3;
+    enregistrerCliquable(pale, 'ventilateur');
   }
 
   // 5. Réservoir d'eau, 2 pompes, flotteur et tuyaux (arrière : z = -2.6)
@@ -305,40 +360,69 @@ export function construireMaquette(): MaquetteRefs {
   const volumeEau = ajouterBoite(2.2, 1.0, 1.0, matEau, 0, 0.5, -2.6, racine, false);
   volumeEau.renderOrder = 1;
 
-  ajouterCylindre(0.2, 0.2, 0.45, matNoirMat, -0.5, 0.45, -2.6);
-  ajouterCylindre(0.2, 0.2, 0.45, matNoirMat, 0.5, 0.45, -2.6);
-  ajouterCylindre(0.02, 0.02, 0.52, matMetal, 0.9, 1.2, -2.6);
-  ajouterCylindre(0.12, 0.12, 0.1, matOrange, 0.9, 1.0, -2.6);
+  // Pompes immergées + capteur à flotteur (GPIO32)
+  enregistrerCliquable(
+    ajouterCylindre(0.2, 0.2, 0.45, matNoirMat, -0.5, 0.45, -2.6),
+    'pompe_irrig',
+  );
+  enregistrerCliquable(
+    ajouterCylindre(0.2, 0.2, 0.45, matNoirMat, 0.5, 0.45, -2.6),
+    'pompe_brume',
+  );
+  enregistrerCliquable(
+    ajouterCylindre(0.02, 0.02, 0.65, matMetal, 0.9, 1.05, -2.6),
+    'flotteur',
+  );
+  const flotteurEau = ajouterCylindre(0.12, 0.12, 0.1, matOrange, 0.9, 1.0, -2.6);
+  enregistrerCliquable(flotteurEau, 'flotteur');
 
-  ajouterTuyau(
-    [
-      new THREE.Vector3(-0.5, 0.7, -2.6),
-      new THREE.Vector3(-0.5, 2.4, -2.6),
-      new THREE.Vector3(-2.7, 2.6, -2.2),
-      new THREE.Vector3(-2.7, 2.6, -0.2),
-    ],
-    matTuyau1,
+  enregistrerCliquable(
+    ajouterTuyau(
+      [
+        new THREE.Vector3(-0.5, 0.7, -2.6),
+        new THREE.Vector3(-0.5, 2.4, -2.6),
+        new THREE.Vector3(-2.7, 2.6, -2.2),
+        new THREE.Vector3(-2.7, 2.6, -0.2),
+      ],
+      matTuyau1,
+    ),
+    'pompe_irrig',
   );
 
-  ajouterTuyau(
-    [
-      new THREE.Vector3(0.5, 0.7, -2.6),
-      new THREE.Vector3(0.5, 2.8, -2.6),
-      new THREE.Vector3(2.7, 2.8, -2.3),
-      new THREE.Vector3(2.7, 2.8, -0.6),
-      new THREE.Vector3(2.7, 2.0, -0.6),
-    ],
-    matTuyau2,
+  enregistrerCliquable(
+    ajouterTuyau(
+      [
+        new THREE.Vector3(0.5, 0.7, -2.6),
+        new THREE.Vector3(0.5, 2.8, -2.6),
+        new THREE.Vector3(2.7, 2.8, -2.3),
+        new THREE.Vector3(2.7, 2.8, -0.6),
+        new THREE.Vector3(2.7, 2.0, -0.6),
+      ],
+      matTuyau2,
+    ),
+    'pompe_brume',
   );
 
   // 6. Distributeur automatique de nourriture (GPIO19)
-  ajouterCylindre(0.68, 0.25, 1.0, matTremie, 2.7, 2.75, 1.2);
+  enregistrerCliquable(
+    ajouterCylindre(0.68, 0.25, 1.0, matTremie, 2.7, 2.75, 1.2),
+    'distributeur',
+  );
   const trappeNourriture = new THREE.Group();
   trappeNourriture.position.set(2.45, 2.2, 1.2);
   racine.add(trappeNourriture);
-  ajouterBoite(0.5, 0.05, 0.5, matNoirMat, 0.25, 0, 0, trappeNourriture);
-  ajouterBoite(0.46, 0.38, 0.34, matBleuServo, 3.5, 2.5, 1.2);
-  ajouterCylindre(0.45, 0.35, 0.12, matBlanc, 2.7, 0.26, 1.2);
+  enregistrerCliquable(
+    ajouterBoite(0.5, 0.05, 0.5, matNoirMat, 0.25, 0, 0, trappeNourriture),
+    'distributeur',
+  );
+  enregistrerCliquable(
+    ajouterBoite(0.46, 0.38, 0.34, matBleuServo, 3.5, 2.5, 1.2),
+    'servo_food',
+  );
+  enregistrerCliquable(
+    ajouterCylindre(0.45, 0.35, 0.12, matBlanc, 2.7, 0.26, 1.2),
+    'distributeur',
+  );
 
   // 7. Boîtier électronique (ESP32, module relais 4 canaux, alimentation 5 V / 3 A)
   const capot = ajouterBoite(4.4, 1.0, 1.1, matCapotEsp, 0, 0.5, 3.0, racine, false);
@@ -349,17 +433,32 @@ export function construireMaquette(): MaquetteRefs {
   aretesCapot.position.copy(capot.position);
   racine.add(aretesCapot);
 
-  ajouterBoite(1.1, 0.1, 0.55, matEsp, -0.9, 0.2, 3.0);
-  ajouterBoite(0.48, 0.12, 0.34, matMetal, -0.9, 0.31, 3.0);
+  enregistrerCliquable(
+    ajouterBoite(1.1, 0.1, 0.55, matEsp, -0.9, 0.2, 3.0),
+    'esp32',
+  );
+  enregistrerCliquable(
+    ajouterBoite(0.48, 0.12, 0.34, matMetal, -0.9, 0.31, 3.0),
+    'esp32',
+  );
 
-  ajouterBoite(1.5, 0.1, 0.7, matBleuServo, 0.8, 0.2, 3.0);
+  enregistrerCliquable(
+    ajouterBoite(1.5, 0.1, 0.7, matBleuServo, 0.8, 0.2, 3.0),
+    'relais',
+  );
   for (let i = 0; i < 4; i += 1) {
-    ajouterBoite(0.28, 0.3, 0.3, matTuyau1, 0.3 + i * 0.32, 0.4, 3.0);
+    enregistrerCliquable(
+      ajouterBoite(0.28, 0.3, 0.3, matTuyau1, 0.3 + i * 0.32, 0.4, 3.0),
+      'relais',
+    );
   }
 
-  ajouterBoite(0.85, 0.5, 0.52, matNoirMat, 3.5, 0.25, 3.0);
+  enregistrerCliquable(
+    ajouterBoite(0.85, 0.5, 0.52, matNoirMat, 3.5, 0.25, 3.0),
+    'alim',
+  );
 
-  // 8. Gouttes d'irrigation, particules de brume et granulés de nourriture (masqués au repos)
+  // 8. Gouttes d'irrigation, particules de brume et granulés de nourriture
   const gouttesIrrigation: THREE.Mesh[] = [];
   for (let i = 0; i < 14; i += 1) {
     const goutte = ajouterSphere(0.05, matGoutte, -2.7, -9, -0.2, racine, false);
@@ -409,26 +508,18 @@ export function construireMaquette(): MaquetteRefs {
   const matFilNoir = creerMateriau(0x222629, { rugosite: 0.5 });
 
   const connexionsFils: [THREE.Vector3, THREE.Vector3, THREE.Material, number][] = [
-    // Capteur humidité sol (GPIO34)
     [new THREE.Vector3(-1.25, 0.3, 2.85), new THREE.Vector3(-3.5, 1.0, 1.4), matFilOrange, 2.3],
-    // DHT22 (GPIO4)
     [new THREE.Vector3(-1.1, 0.3, 2.85), new THREE.Vector3(2.0, 1.0, 1.6), matFilOrange, 2.5],
-    // LDR (GPIO35)
     [new THREE.Vector3(-0.95, 0.3, 2.85), new THREE.Vector3(-0.5, 3.75, 2.3), matFilViolet, 4.1],
-    // Flotteur niveau d'eau (GPIO32)
     [new THREE.Vector3(-0.8, 0.3, 2.85), new THREE.Vector3(0.9, 1.05, -2.6), matFilVert, 2.7],
-    // Servos PWM (GPIO18 & GPIO19)
     [new THREE.Vector3(-0.65, 0.3, 2.85), new THREE.Vector3(-4.9, 3.5, 2.3), matFilJaune, 3.9],
     [new THREE.Vector3(-0.55, 0.3, 2.85), new THREE.Vector3(3.5, 2.5, 1.2), matFilJaune, 3.4],
-    // Commandes relais IN1, IN2, IN3 (GPIO26, GPIO27, GPIO25)
     [new THREE.Vector3(-0.5, 0.3, 3.15), new THREE.Vector3(0.3, 0.4, 3.15), matFilBleu, 0.9],
     [new THREE.Vector3(-0.4, 0.3, 3.15), new THREE.Vector3(0.62, 0.4, 3.15), matFilBleu, 0.8],
     [new THREE.Vector3(-0.3, 0.3, 3.15), new THREE.Vector3(0.94, 0.4, 3.15), matFilBleu, 0.7],
-    // Sorties puissance relais -> pompes & ventilateur
     [new THREE.Vector3(0.3, 0.4, 2.8), new THREE.Vector3(-0.5, 0.45, -2.6), matFilPuissance, 3.0],
     [new THREE.Vector3(0.62, 0.4, 2.8), new THREE.Vector3(0.5, 0.45, -2.6), matFilPuissance, 3.1],
     [new THREE.Vector3(0.94, 0.4, 2.8), new THREE.Vector3(4.95, 1.3, 0), matFilPuissance, 3.2],
-    // Alimentation 5 V et masse commune
     [new THREE.Vector3(3.5, 0.5, 3.0), new THREE.Vector3(1.4, 0.3, 3.1), matFilRouge, 1.3],
     [new THREE.Vector3(3.7, 0.5, 3.0), new THREE.Vector3(1.5, 0.3, 3.1), matFilNoir, 1.2],
     [new THREE.Vector3(3.5, 0.5, 2.9), new THREE.Vector3(3.5, 2.5, 1.2), matFilRouge, 1.6],
@@ -476,6 +567,8 @@ export function construireMaquette(): MaquetteRefs {
     toileOmbrage,
     palesVentilateur,
     trappeNourriture,
+    volumeEau,
+    flotteurEau,
     gouttesIrrigation,
     particulesBrume,
     materiauBrume,
@@ -483,6 +576,7 @@ export function construireMaquette(): MaquetteRefs {
     granulesNourriture,
     groupeFils,
     etiquettes,
+    objetsCliquables,
     nettoyerRessources,
   };
 }
